@@ -19,5 +19,11 @@ numpy==2.4.4         # DSP: gain, RMS, ducking, resampling
 gpiozero                             # trigger; uses lgpio on the Pi 5
 adafruit-circuitpython-neopixel-spi  # WS2812 over SPI (Pi 5 cannot use rpi_ws281x)
 adafruit-blinka                      # board/busio layer neopixel-spi needs
+# Blinka detects a Pi 5 and, if these two are missing, stops at start-up to ask
+# "Install them? [Y/n]" on stdin. Under systemd nobody answers and the object
+# never starts. The Pi 5 NeoPixel package only exists as a release candidate,
+# so the version is pinned explicitly (pip skips pre-releases otherwise).
+Adafruit-Blinka-Raspberry-Pi-PWM>=1.0.2
+Adafruit-Blinka-Raspberry-Pi5-Neopixel==1.0.0rc2
 RPLCD                                # 20x4 LCD over I2C
 smbus2                               # I2C bus for RPLCD
