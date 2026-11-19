@@ -71,6 +71,8 @@ class App:
         self.leds = Leds(settings.leds)
         self.display = Display(settings.lcd_address)
         self.provider = provider or build_providers(settings, self.audio, self.bus)
+        if settings.agent_context:
+            self.provider.set_context(dict(settings.agent_context))
         self.reactor = Reactor(load_rules(settings.rules_path), self.actions)
         self.link = Link(settings.link_url, self.actions, device_id=socket.gethostname(),
                          on_context=self.provider.set_context)

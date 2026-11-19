@@ -143,8 +143,21 @@ class Settings:
     # Off by default. Transcripts are personal data; an object in a public
     # space should not keep them unless someone decided so on purpose.
     store_transcripts: bool = False
+    # Context sent to the agent on every conversation, until the link pushes
+    # another: Vidiv gets it as token metadata, ElevenLabs as dynamic variables.
+    agent_context: dict[str, str] = field(default_factory=dict)
     fake_audio: bool = False
     warnings: list[str] = field(default_factory=list)
+
+
+def _pairs(name: str) -> dict[str, str]:
+    """"saludo=Hola;lugar=Vigo" -> {"saludo": "Hola", "lugar": "Vigo"}."""
+    out = {}
+    for part in _env(name).split(";"):
+        key, sep, value = part.partition("=")
+        if sep and key.strip():
+            out[key.strip()] = value.strip()
+    return out
 
 
 def parse_color(text: str | None) -> tuple[int, int, int] | None:
@@ -217,6 +230,7 @@ def load(env_file: str | os.PathLike | None = "config.env") -> Settings:
         max_call_s=_int("MAX_CALL_SECONDS", 600),
         status_port=_int("STATUS_PORT", 8081),
         store_transcripts=_bool("STORE_TRANSCRIPTS"),
+        agent_context=_pairs("AGENT_CONTEXT"),
         fake_audio=_bool("FAKE_AUDIO"),
         warnings=warnings,
     )

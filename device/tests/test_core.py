@@ -195,3 +195,9 @@ def test_config_defaults_warn_but_do_not_fail(monkeypatch, tmp_path):
     assert s.leds.idle_color == (1, 2, 3)
     assert s.store_transcripts is False
     assert any("PROVIDER_MODE" in w for w in s.warnings)
+
+
+def test_agent_context_is_parsed(monkeypatch, tmp_path):
+    monkeypatch.setenv("AGENT_CONTEXT", "saludo=Hola, te escucho; lugar = Vigo;;roto")
+    s = load(tmp_path / "none.env")
+    assert s.agent_context == {"saludo": "Hola, te escucho", "lugar": "Vigo"}
