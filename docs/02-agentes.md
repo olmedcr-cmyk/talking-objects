@@ -68,6 +68,30 @@ ELEVENLABS_AGENT_ID=agent_…
 ELEVENLABS_API_KEY=sk_…
 ```
 
+### Solo con ElevenLabs, paso a paso
+
+Para arrancar con un único proveedor, sin Vidiv:
+
+```ini
+PROVIDER_MODE=elevenlabs
+ELEVENLABS_AGENT_ID=agent_…
+ELEVENLABS_API_KEY=sk_…
+```
+
+En la configuración del agente, en ElevenLabs:
+
+1. **Formato de audio: PCM 16000 Hz**, tanto de salida como de entrada. Si el agente está en otro formato (por ejemplo `ulaw_8000`, el de telefonía), en el auricular solo se oye ruido. El objeto lo detecta al abrir la conversación y lo dice en el registro con un error claro.
+2. **Que el agente hable primero**, con un primer mensaje corto. Quien descuelga espera oír algo.
+3. **Client tools con el mismo nombre** que las acciones del objeto. Este comando imprime nombre, descripción y parámetros de cada una, para copiarlos:
+
+```bash
+.venv/bin/python -m talking_objects --print-tools
+```
+
+4. **Autenticación activada** en el agente: el objeto siempre pide una URL firmada con tu API key, que no sale de la Raspberry.
+
+Mientras el objeto está en reposo, mantiene una URL firmada lista y la renueva cada dos minutos. Así, al descolgar no se paga ese viaje y la voz llega antes.
+
 El contexto que empuja el Worker (por ejemplo, `{"mood": "calma"}`) llega al agente como **variables dinámicas**: usa `{{mood}}` en su prompt.
 
 Las versiones del SDK están fijadas en `requirements.txt`. El aviso de fin de sesión (`callback_end_session`) se comprobó contra `elevenlabs==2.66.0`. Sin él, una conexión caída dejaría al visitante con el auricular mudo. Antes de subir de versión, revísalo y pasa los tests.

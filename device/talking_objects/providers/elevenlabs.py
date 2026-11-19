@@ -21,6 +21,7 @@ import asyncio
 import json
 import logging
 import threading
+import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
@@ -38,6 +39,14 @@ TIMEOUT_S = 10
 # The SDK's reference interface sends the mic in 4000-frame chunks at 16 kHz
 # (250 ms). We capture every 20 ms, so we group up to that size first.
 CHUNK_BYTES = 4000 * 2
+# The signed URL is minted ahead, while the object is idle: a whole HTTPS
+# round trip that would otherwise be paid after the pick-up. ElevenLabs does
+# not document how long one lives, so it is kept briefly and renewed often.
+URL_MAX_AGE_S = 180.0
+URL_RENEW_S = 120.0
+# What this bridge speaks. An agent set to another format (for example
+# ulaw_8000, the telephony default) would sound like noise.
+EXPECTED_FORMAT = "pcm_16000"
 
 
 def fetch_signed_url(cfg: ElevenLabsConfig) -> str:
@@ -54,6 +63,31 @@ def fetch_signed_url(cfg: ElevenLabsConfig) -> str:
     if not url:
         raise RuntimeError("ElevenLabs answered without signed_url")
     return url
+
+
+def _watch_formats(conv: Any) -> None:
+    """Warn when the agent's audio formats are not the ones this bridge speaks.
+
+    The server announces them in its first message; the SDK only keeps the
+    conversation id. Without this check, a wrong format is just noise in the
+    handset and nothing in the log.
+    """
+    original = conv._handle_message
+
+    def spy(message: dict, ws: Any) -> Any:
+        if message.get("type") == "conversation_initiation_metadata":
+            event = message.get("conversation_initiation_metadata_event") or {}
+            for key, what in (("agent_output_audio_format", "output"),
+                              ("user_input_audio_format", "input")):
+                fmt = event.get(key)
+                if fmt and fmt != EXPECTED_FORMAT:
+                    log.error(
+                        "the agent's %s audio format is %s, but this object speaks %s: "
+                        "set it to PCM 16000 Hz in the agent's settings", what, fmt, EXPECTED_FORMAT,
+                    )
+        return original(message, ws)
+
+    conv._handle_message = spy
 
 
 def _use_url_once(conv: Any, url: str) -> None:
@@ -153,13 +187,41 @@ class ElevenLabsProvider:
         self.audio = audio
         self.on_transcript = None
         self._dynamic: dict[str, Any] = {}
+        self._url: tuple[str, float] | None = None
+        self._renewer: asyncio.Task | None = None
 
     def set_context(self, metadata: dict[str, Any]) -> None:
         """Context reaches the agent as dynamic variables ({{name}} in its prompt)."""
         self._dynamic = {k: str(v) for k, v in (metadata or {}).items()}
 
     async def prefetch(self) -> None:
-        return None
+        """Keep a signed URL ready, and keep it fresh while nobody uses it."""
+        await self._renew()
+        if self._renewer is None or self._renewer.done():
+            self._renewer = asyncio.create_task(self._keep_fresh())
+
+    async def _renew(self) -> None:
+        loop = asyncio.get_running_loop()
+        try:
+            url = await loop.run_in_executor(None, fetch_signed_url, self.cfg)
+        except Exception as exc:
+            log.warning("could not prefetch the signed URL (%s); will ask on trigger", exc)
+            self._url = None
+            return
+        self._url = (url, time.monotonic())
+
+    async def _keep_fresh(self) -> None:
+        while True:
+            await asyncio.sleep(URL_RENEW_S)
+            await self._renew()
+
+    def _fresh_url(self) -> str | None:
+        """The stored URL if it can still be trusted. Taking it spends it."""
+        stored, self._url = self._url, None
+        if stored is None:
+            return None
+        url, minted = stored
+        return url if time.monotonic() - minted <= URL_MAX_AGE_S else None
 
     async def start(self, actions: ActionRegistry, *, on_transcript=None) -> ElevenLabsSession:
         from elevenlabs.client import ElevenLabs
@@ -173,8 +235,11 @@ class ElevenLabsProvider:
         if on_transcript is not None:
             self.on_transcript = on_transcript
         loop = asyncio.get_running_loop()
-        # Fail here, before opening anything, if the credentials are wrong.
-        url = await loop.run_in_executor(None, fetch_signed_url, self.cfg)
+        # A prefetched URL costs nothing. Otherwise mint one now, and fail
+        # here, before opening anything, if the credentials are wrong.
+        url = self._fresh_url()
+        if url is None:
+            url = await loop.run_in_executor(None, fetch_signed_url, self.cfg)
 
         iface = type("Iface", (DeviceAudioInterface, AudioInterface), {})(self.audio)
         tools = ClientTools()
@@ -200,6 +265,7 @@ class ElevenLabsProvider:
             callback_end_session=ended,
         )
         _use_url_once(conv, url)
+        _watch_formats(conv)
         session = ElevenLabsSession(conv, iface)
         await loop.run_in_executor(None, conv.start_session)
         log.info("ElevenLabs conversation open")
@@ -218,8 +284,11 @@ class ElevenLabsProvider:
         ours and the result awaited here."""
 
         def handler(params: dict[str, Any]) -> str:
+            # The SDK adds its own bookkeeping key to the agent's arguments.
+            args = {k: v for k, v in (params or {}).items() if k != "tool_call_id"}
+
             async def fire() -> None:
-                actions.fire(name, params or {}, source="agent")
+                actions.fire(name, args, source="agent")
 
             try:
                 asyncio.run_coroutine_threadsafe(fire(), loop).result(timeout=5)

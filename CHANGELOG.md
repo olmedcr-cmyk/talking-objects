@@ -1,5 +1,12 @@
 # Cambios
 
+## Sin publicar
+
+- ElevenLabs: URL firmada lista de antemano, aviso si el formato de audio del agente no es PCM 16000 Hz, y prueba de una llamada entera contra un servidor falso con el SDK real.
+- `--print-tools` imprime las acciones para declararlas como client tools del agente.
+- ALSA con `plug`: los auriculares y tarjetas USB que solo ofrecen estéreo ya abren.
+- Se fijan los paquetes de plataforma de Blinka para la Pi 5: sin ellos, el arranque se paraba a preguntar por la entrada estándar.
+
 ## 0.1.0 · 2026-11-04
 
 Primera versión del kit, extraída de TeleTUP (la cabina de GAIA 2147).
