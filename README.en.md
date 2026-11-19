@@ -80,9 +80,10 @@ Set `LINK_URL=wss://<your-worker>/device/connect?key=<DEVICE_KEY>` on the Pi and
 
 ## Tested
 
-- 19 device tests and 4 MCP server tests, run in CI on every change.
+- 26 device tests and 4 MCP server tests, run in CI on every change. Two of them take a whole call through the real ElevenLabs SDK against a fake server.
 - A local end-to-end run: the Worker under `wrangler dev`, the device with null audio connected through the tunnel, `tools/list` and `tools/call` from outside. The order reaches the Pi, and the refusal of an invalid colour comes back to the agent.
-- Audio, provider failover and wiring come from TeleTUP, which runs at fairs. This kit is a lighter version of that code and **has not yet been assembled as-is on a Pi**: the first installation is the missing test.
+- **Assembled on a Raspberry Pi 5** (Raspberry Pi OS trixie, Python 3.13) with a USB handset and an ElevenLabs agent: pick up, and the agent answers. Three fixes came out of it: Blinka's platform packages, the audio cushion against Wi-Fi hiccups, and holding the microphone down a moment longer after each sentence.
+- **Not yet tested on hardware:** the Vidiv path, provider failover, the LED strip, the screen and the deployed Worker. That code comes from TeleTUP, which runs at fairs, but this lighter version has not proven it yet.
 
 ## Privacy
 

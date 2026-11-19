@@ -2,6 +2,9 @@
 
 ## Sin publicar
 
+- Audio: colchón de 240 ms contra los cortes de red, sin descartar respuestas largas, y el micro sigue bajado `MIC_DUCK_HOLD_MS` tras cada frase para que el agente no se oiga a sí mismo. La página de estado cuenta los huecos.
+- `AGENT_CONTEXT`: contexto fijo para el agente (variables dinámicas en ElevenLabs, metadatos en Vidiv).
+- Primera instalación en una Raspberry Pi 5 real, con auricular USB y ElevenLabs.
 - ElevenLabs: URL firmada lista de antemano, aviso si el formato de audio del agente no es PCM 16000 Hz, y prueba de una llamada entera contra un servidor falso con el SDK real.
 - `--print-tools` imprime las acciones para declararlas como client tools del agente.
 - ALSA con `plug`: los auriculares y tarjetas USB que solo ofrecen estéreo ya abren.

@@ -88,9 +88,10 @@ Luego pon `LINK_URL=wss://<tu-worker>/device/connect?key=<DEVICE_KEY>` en la Pi 
 
 ## Probado
 
-- 19 tests del dispositivo y 4 del servidor MCP, en CI con cada cambio.
+- 26 tests del dispositivo y 4 del servidor MCP, en CI con cada cambio. Dos de ellos pasan una llamada entera por el SDK real de ElevenLabs contra un servidor falso.
 - Prueba de punta a punta en local: el Worker en `wrangler dev`, el dispositivo con audio nulo conectado por el túnel, `tools/list` y `tools/call` desde fuera. La orden llega a la Pi y el rechazo de un color inválido vuelve al agente.
-- El audio, el relevo entre proveedores y el cableado vienen de TeleTUP, que funciona en ferias. Este kit es una versión más ligera de ese código y **aún no se ha montado tal cual en una Pi**: la primera instalación es la prueba que falta.
+- **Montado en una Raspberry Pi 5** (Raspberry Pi OS trixie, Python 3.13) con un auricular USB y un agente de ElevenLabs: se descuelga y el agente contesta. De ahí salieron tres arreglos: los paquetes de plataforma de Blinka, el colchón de audio contra los cortes de wifi y el micro bajado un momento más tras cada frase.
+- **Sin probar en hardware todavía:** el camino de Vidiv, el relevo entre proveedores, la tira de LED, la pantalla y el Worker desplegado. Ese código viene de TeleTUP, que funciona en ferias, pero esta versión más ligera aún no lo ha demostrado.
 
 ## Privacidad
 
