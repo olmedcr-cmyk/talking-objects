@@ -101,6 +101,8 @@ class AudioConfig:
     # How much the microphone drops while the agent speaks, in dB. It is what
     # stops the speaker leaking into the mic and the agent interrupting itself.
     duck_db: float = 12.0
+    # How long the microphone stays down after the agent stops, in ms.
+    duck_hold_ms: int = 300
 
     @property
     def block_frames(self) -> int:
@@ -211,6 +213,7 @@ def load(env_file: str | os.PathLike | None = "config.env") -> Settings:
             input_device=_env("AUDIO_INPUT_DEVICE") or None,
             output_device=_env("AUDIO_OUTPUT_DEVICE") or None,
             duck_db=_float("MIC_DUCK_DB", 12.0),
+            duck_hold_ms=_int("MIC_DUCK_HOLD_MS", 300),
         ),
         trigger=TriggerConfig(
             mode=trigger_mode,

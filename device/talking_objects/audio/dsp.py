@@ -29,10 +29,18 @@ class Ducker:
     Without it the agent hears itself through the speaker and its own voice
     activity detection cuts it off mid-sentence. Raise the depth if it still
     interrupts itself; lower it if it is hard to talk over.
+
+    The echo does not arrive with the sound that caused it: it comes back a
+    little later, after the sound card's buffers and the air in between. So
+    the microphone stays down for `hold_blocks` more blocks after the speaker
+    goes quiet. Letting go at once leaks the tail of every sentence.
     """
 
-    def __init__(self, depth_db: float = 12.0, threshold: float = 300.0) -> None:
+    def __init__(self, depth_db: float = 12.0, threshold: float = 300.0,
+                 hold_blocks: int = 15) -> None:
         self.threshold = threshold
+        self.hold_blocks = hold_blocks
+        self._hold = 0
         self.set_depth(depth_db)
 
     def set_depth(self, db: float) -> None:
@@ -40,7 +48,13 @@ class Ducker:
         self._gain = 10 ** (-self.depth_db / 20)
 
     def process(self, near: bytes, far_rms: float) -> bytes:
-        return apply_gain(near, self._gain) if far_rms > self.threshold else near
+        if far_rms > self.threshold:
+            self._hold = self.hold_blocks
+        elif self._hold > 0:
+            self._hold -= 1
+        else:
+            return near
+        return apply_gain(near, self._gain)
 
 
 def _lowpass(taps: int, cutoff: float) -> np.ndarray:

@@ -25,17 +25,61 @@ def test_resamplers_keep_length_and_energy():
 
 
 def test_ducker_only_ducks_while_speaker_plays():
-    d = Ducker(12)
+    d = Ducker(12, hold_blocks=0)
     pcm = tone(960)
     assert d.process(pcm, far_rms=0) == pcm
     assert rms(d.process(pcm, far_rms=5000)) < 0.3 * rms(pcm)
+    assert d.process(pcm, far_rms=0) == pcm
 
 
-def test_output_ring_pads_with_silence_and_caps():
-    ring = OutputRing(block_bytes=4, max_seconds=1, bytes_per_second=8)
+def test_ducker_holds_a_moment_after_the_speaker_stops():
+    d = Ducker(30, hold_blocks=3)
+    pcm = tone(960)
+    assert rms(d.process(pcm, far_rms=5000)) < 0.05 * rms(pcm)
+    for _ in range(3):                              # the echo's tail
+        assert rms(d.process(pcm, far_rms=0)) < 0.05 * rms(pcm)
+    assert d.process(pcm, far_rms=0) == pcm         # then the mic comes back
+
+
+def test_output_ring_waits_for_a_cushion_then_plays_in_order():
+    ring = OutputRing(block_bytes=4, max_seconds=10, bytes_per_second=1000, cushion_ms=16)
+    assert ring.pop_block() == bytes(4)          # nothing yet: silence
+    ring.push(b"\x01" * 8)
+    assert ring.pop_block() == bytes(4)          # under the cushion: still waiting
+    ring.push(b"\x02" * 8)
+    assert ring.pop_block() == b"\x01" * 4      # cushion reached: plays from the start
+    assert ring.pop_block() == b"\x01" * 4
+    assert ring.pop_block() == b"\x02" * 4
+
+
+def test_output_ring_counts_a_gap_and_rebuffers():
+    ring = OutputRing(block_bytes=4, max_seconds=10, bytes_per_second=1000, cushion_ms=8)
+    ring.push(b"\x01" * 10)
+    assert ring.pop_block() == b"\x01" * 4
+    assert ring.pop_block() == b"\x01" * 4
+    assert ring.pop_block() == b"\x01" * 2 + bytes(2)   # ran dry mid-speech
+    assert ring.underruns == 1
+    ring.push(b"\x03" * 4)
+    assert ring.pop_block() == bytes(4)          # waits for the cushion again
+
+
+def test_output_ring_plays_a_short_tail_after_a_pause(monkeypatch):
+    import talking_objects.audio.device as dev
+
+    now = [100.0]
+    monkeypatch.setattr(dev.time, "monotonic", lambda: now[0])
+    ring = OutputRing(block_bytes=4, max_seconds=10, bytes_per_second=1000, cushion_ms=100)
+    ring.push(b"\x05" * 4)                       # shorter than the cushion
     assert ring.pop_block() == bytes(4)
+    now[0] += 0.5                                # nothing else is coming
+    assert ring.pop_block() == b"\x05" * 4
+    assert ring.underruns == 0
+
+
+def test_output_ring_never_grows_past_its_cap_and_reports_it():
+    ring = OutputRing(block_bytes=4, max_seconds=1, bytes_per_second=8)
     ring.push(b"\x01" * 20)
-    assert len(ring) == 8
+    assert len(ring) == 8 and ring.dropped == 12
     ring.clear()
     assert len(ring) == 0
 

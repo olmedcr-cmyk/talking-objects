@@ -39,25 +39,53 @@ class AudioUnavailable(RuntimeError):
 
 
 class OutputRing:
-    """What the agent says, waiting to be played. Thread-safe."""
+    """What the agent says, waiting to be played. Thread-safe.
 
-    def __init__(self, block_bytes: int, max_seconds: float, bytes_per_second: int) -> None:
+    It is also the jitter buffer. Speech arrives over the network in bursts:
+    faster than real time when all is well, late when the Wi-Fi hiccups.
+    Playing each piece the moment it lands turns every hiccup into a gap in
+    the middle of a word. So playback waits until a small cushion has built
+    up, and after running dry it waits for the cushion again.
+    """
+
+    def __init__(self, block_bytes: int, max_seconds: float, bytes_per_second: int,
+                 cushion_ms: int = 240) -> None:
         self.block_bytes = block_bytes
         self.max_bytes = int(max_seconds * bytes_per_second)
+        self.cushion_bytes = int(cushion_ms * bytes_per_second / 1000)
         self._buf = bytearray()
         self._lock = threading.Lock()
+        self._playing = False
+        self._last_push = 0.0
+        self.underruns = 0   # times playback ran dry in the middle of speech
+        self.dropped = 0     # bytes thrown away because the buffer was full
 
     def push(self, pcm: bytes) -> None:
         with self._lock:
             self._buf.extend(pcm)
+            self._last_push = time.monotonic()
             overflow = len(self._buf) - self.max_bytes
             if overflow > 0:
                 del self._buf[:overflow]
+                self.dropped += overflow
 
     def pop_block(self) -> bytes:
         with self._lock:
-            if len(self._buf) < self.block_bytes:
+            if not self._playing:
+                # Start once the cushion is there, or when what is waiting is
+                # all there will be: the tail of a sentence shorter than it.
+                waited = time.monotonic() - self._last_push
+                if len(self._buf) >= self.cushion_bytes or (self._buf and waited > 0.3):
+                    self._playing = True
+            if not self._playing:
                 return dsp.silence(self.block_bytes)
+            if len(self._buf) < self.block_bytes:
+                block = bytes(self._buf) + dsp.silence(self.block_bytes - len(self._buf))
+                self._buf.clear()
+                self._playing = False
+                if time.monotonic() - self._last_push < 0.3:
+                    self.underruns += 1  # more was still arriving: a real gap
+                return block
             block = bytes(self._buf[: self.block_bytes])
             del self._buf[: self.block_bytes]
             return block
@@ -65,6 +93,7 @@ class OutputRing:
     def clear(self) -> None:
         with self._lock:
             self._buf.clear()
+            self._playing = False
 
     def __len__(self) -> int:
         with self._lock:
@@ -122,8 +151,8 @@ class AudioDevice:
     def __init__(self, cfg: AudioConfig, *, null: bool = False) -> None:
         self.cfg = cfg
         self.null = null
-        self._ring = OutputRing(cfg.block_bytes, 10.0, cfg.sample_rate * 2 * cfg.channels)
-        self._ducker = dsp.Ducker(cfg.duck_db)
+        self._ring = OutputRing(cfg.block_bytes, 120.0, cfg.sample_rate * 2 * cfg.channels)
+        self._ducker = dsp.Ducker(cfg.duck_db, hold_blocks=max(0, cfg.duck_hold_ms // cfg.block_ms))
         self._stream = None
         self._thread: threading.Thread | None = None
         self._running = threading.Event()
@@ -208,6 +237,14 @@ class AudioDevice:
     def flush_output(self) -> None:
         """The visitor interrupted: what was left to play no longer counts."""
         self._ring.clear()
+
+    @property
+    def underruns(self) -> int:
+        return self._ring.underruns
+
+    @property
+    def dropped_ms(self) -> int:
+        return self._ring.dropped * 1000 // (self.cfg.sample_rate * 2 * self.cfg.channels)
 
     @property
     def loop(self) -> asyncio.AbstractEventLoop | None:

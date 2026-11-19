@@ -173,6 +173,8 @@ class App:
             if session is not None:
                 await session.aclose()
             self.audio.flush_output()
+            log.info("call over: %d audio gaps, %d ms of speech dropped so far",
+                     self.audio.underruns, self.audio.dropped_ms)
             self.leds.idle()
             self._set_state("idle")
             await self.provider.prefetch()
@@ -186,6 +188,8 @@ class App:
             "state": self.state,
             "audio": self.audio_ok,
             "levels": {"in": round(self.audio.level_in), "out": round(self.audio.level_out)},
+            "audio_gaps": self.audio.underruns,
+            "audio_dropped_ms": self.audio.dropped_ms,
             "provider": self.provider.status(),
             "link": self.link.connected,
             "actions": self.actions.describe(),
